@@ -31,7 +31,7 @@ deploy/     Production scripts (EC2, PM2, MongoDB, Meilisearch, Cloudflare Tunne
 docker-compose.yml  mongo:7 (single-node replica set), meilisearch,
                     backend (:4000), frontend (:5173), e2e (opt-in profile)
 ```
-
+## In the Github folder, all .yml files are changed with extension .change. This is to prevent auto deploy actions. Remove the .change from the end of the file if you want to clone it.
 ## Running locally
 
 Needs Docker with Compose.
