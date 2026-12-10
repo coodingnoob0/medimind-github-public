@@ -1,0 +1,23 @@
+{
+  "agent": { "metrics_collection_interval": 60, "run_as_user": "root" },
+  "metrics": {
+    "namespace": "MediMind",
+    "append_dimensions": { "InstanceId": "${aws:InstanceId}" },
+    "metrics_collected": {
+      "mem": { "measurement": ["mem_used_percent"] },
+      "swap": { "measurement": ["swap_used_percent"] },
+      "disk": { "measurement": ["used_percent"], "resources": ["/"], "ignore_file_system_types": ["tmpfs", "overlay", "squashfs"] }
+    }
+  },
+  "logs": {
+    "logs_collected": {
+      "files": {
+        "collect_list": [
+          { "file_path": "/home/ubuntu/.pm2/logs/medimind-out.log", "log_group_name": "/medimind/app", "log_stream_name": "{instance_id}-out", "retention_in_days": 30 },
+          { "file_path": "/home/ubuntu/.pm2/logs/medimind-error.log", "log_group_name": "/medimind/app", "log_stream_name": "{instance_id}-error", "retention_in_days": 30 },
+          { "file_path": "/var/log/medimind-backup.log", "log_group_name": "/medimind/backup", "log_stream_name": "{instance_id}", "retention_in_days": 90 }
+        ]
+      }
+    }
+  }
+}

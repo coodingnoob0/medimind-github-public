@@ -1,0 +1,12 @@
+node_modules/
+.env
+.env.*
+!.env.example
+dist/
+coverage/
+logs/
+*.log
+.DS_Store
+playwright-report/
+test-results/
+deploy/secrets/

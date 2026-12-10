@@ -1,0 +1,126 @@
+name: Deploy
+
+# Push to main: run CI, then deploy to the EC2 instance through AWS Systems
+# Manager. No inbound port is opened. The job signs in to AWS with GitHub's
+# OIDC token when AWS_DEPLOY_ROLE_ARN is set, otherwise with a deploy-only
+# access key (for AWS Free plan accounts, which can't add an identity
+# provider). Either way it may only run the MediMind-Deploy document on the
+# one instance (docs/setup-guide.md, parts B and E).
+#
+# The instance is only powered on for test and demo windows. If it's off when
+# main is pushed, the deploy is skipped with a warning; start it and run this
+# workflow by hand (Actions → Deploy → Run workflow).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time, in push order; never cancel one halfway.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: checks
+    runs-on: ubuntu-24.04
+    environment:
+      name: production
+      url: https://medimind.medimap.online
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      # The instance's region (ca-central-1 unless AWS_REGION is set on the
+      # production environment).
+      AWS_REGION: ${{ vars.AWS_REGION || 'ca-central-1' }}
+      INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+      HEALTH_URL: ${{ vars.PUBLIC_HEALTHCHECK_URL || 'https://medimind.medimap.online/api/health' }}
+    steps:
+      - name: Check configuration
+        env:
+          ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          HAS_ACCESS_KEY: ${{ secrets.AWS_ACCESS_KEY_ID != '' && secrets.AWS_SECRET_ACCESS_KEY != '' }}
+        run: |
+          if [ -z "$INSTANCE_ID" ] || { [ -z "$ROLE_ARN" ] && [ "$HAS_ACCESS_KEY" != true ]; }; then
+            echo "::error::On the 'production' environment, set the variable EC2_INSTANCE_ID, plus either the variable AWS_DEPLOY_ROLE_ARN (OIDC) or the secrets AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY (docs/setup-guide.md, parts B and E)."
+            exit 1
+          fi
+          if [ -n "$ROLE_ARN" ]; then echo "Signing in with OIDC"; else echo "Signing in with the deploy access key"; fi
+
+      - name: Sign in to AWS (OIDC)
+        if: vars.AWS_DEPLOY_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: medimind-deploy-${{ github.run_id }}
+
+      - name: Sign in to AWS (access key)
+        if: vars.AWS_DEPLOY_ROLE_ARN == ''
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Is the instance on?
+        id: online
+        run: |
+          ping="$(aws ssm describe-instance-information \
+            --filters "Key=InstanceIds,Values=$INSTANCE_ID" \
+            --query 'InstanceInformationList[0].PingStatus' --output text)"
+          echo "SSM agent status: $ping"
+          if [ "$ping" = "Online" ]; then
+            echo "online=true" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "::error::The instance isn't reachable through Systems Manager ($ping). Start it, wait a minute, and run again."
+            exit 1
+          else
+            echo "::warning::The instance is off ($ping), so ${GITHUB_SHA::7} was not deployed. Start it, then run Actions → Deploy → Run workflow."
+            echo "online=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy
+        if: steps.online.outputs.online == 'true'
+        run: |
+          id="$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name MediMind-Deploy \
+            --comment "GitHub ${GITHUB_SHA::7} run ${GITHUB_RUN_ID}" \
+            --query Command.CommandId --output text)"
+          echo "SSM command $id"
+
+          # deploy.sh installs, builds and health-checks; on a t3.micro that
+          # takes a few minutes. Poll for up to 20 minutes.
+          status=Pending
+          for _ in $(seq 1 120); do
+            sleep 10
+            status="$(aws ssm get-command-invocation --command-id "$id" --instance-id "$INSTANCE_ID" \
+              --query Status --output text 2>/dev/null || echo Pending)"
+            case "$status" in Pending|InProgress|Delayed) continue ;; *) break ;; esac
+          done
+
+          out() { aws ssm get-command-invocation --command-id "$id" --instance-id "$INSTANCE_ID" --query "$1" --output text; }
+          echo "::group::Server output"; out StandardOutputContent; echo "::endgroup::"
+          err="$(out StandardErrorContent)"
+          if [ -n "$err" ] && [ "$err" != "None" ]; then echo "::group::Server errors"; echo "$err"; echo "::endgroup::"; fi
+
+          if [ "$status" != "Success" ]; then
+            echo "::error::Deploy ended with status $status. deploy.sh rolls back to the previous commit when the health check fails; see the output above."
+            exit 1
+          fi
+
+      - name: Public health check
+        if: steps.online.outputs.online == 'true'
+        run: |
+          body="$(curl -fsS --retry 5 --retry-delay 5 --retry-all-errors --max-time 10 "$HEALTH_URL")"
+          echo "$body"
+          [[ "$body" == *'"db":"up"'* && "$body" == *'"dbTls":true'* ]] || { echo "::error::$HEALTH_URL is not healthy"; exit 1; }
+          echo "### Deployed \`${GITHUB_SHA::7}\` to $HEALTH_URL" >> "$GITHUB_STEP_SUMMARY"

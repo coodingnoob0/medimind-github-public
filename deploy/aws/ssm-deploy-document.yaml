@@ -1,0 +1,16 @@
+# SSM Command document "MediMind-Deploy". GitHub Actions may run only this
+# document on the instance (deploy/aws/github-deploy-policy.json), so the
+# deploy role can't run arbitrary commands: it can only ask the server to
+# run deploy/deploy.sh as the ubuntu user, which pulls main from GitHub.
+#   aws ssm create-document --region REGION --name MediMind-Deploy \
+#     --document-type Command --document-format YAML \
+#     --content file://deploy/aws/ssm-deploy-document.yaml
+schemaVersion: '2.2'
+description: Deploy MediMind (git pull main, build, PM2 reload, health check, roll back on failure)
+mainSteps:
+  - action: aws:runShellScript
+    name: deploy
+    inputs:
+      timeoutSeconds: '1200'
+      runCommand:
+        - sudo -iu ubuntu bash -c 'cd /opt/medimind && deploy/deploy.sh'

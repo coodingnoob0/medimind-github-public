@@ -1,0 +1,114 @@
+@import "tailwindcss";
+
+/* MediMind. One UI typeface (Figtree: plain zeros, so "20 mg" can never
+   read as "2Ø mg") in regular / medium / semibold only: nothing bold.
+   Profile IDs use Atkinson Hyperlegible Mono.
+   Neutral surfaces, one teal brand colour, status colours reserved for
+   status. Status is always a word or icon too, never colour alone. */
+@theme {
+  --font-sans: "Figtree", "Segoe UI", system-ui, sans-serif;
+  --font-display: var(--font-sans);
+  --font-mono: "Atkinson Hyperlegible Mono", ui-monospace, monospace;
+
+  --color-paper: #f5f7f6;
+  --color-card: #ffffff;
+  --color-line: #e3e8e5;
+  --color-line-strong: #cfd7d3;
+  --color-ink: #16211d;
+  --color-ink-soft: #45524c;
+  --color-muted: #6a7670;
+
+  --color-brand: #0e6a5b;
+  --color-brand-hover: #0b594c;
+  --color-brand-soft: #e7f3f0;
+  --color-sage: #0e6a5b;
+  --color-sage-soft: #eef4f2;
+
+  --color-taken: #1c7a4c;
+  --color-taken-soft: #e6f4ec;
+  --color-missed: #b3261e;
+  --color-missed-soft: #fdeceb;
+  --color-caution: #9a5b07;
+  --color-caution-soft: #fdf3e0;
+  --color-info: #1e5fa6;
+  --color-info-soft: #e9f1fb;
+
+  --shadow-card: 0 1px 2px rgb(22 33 29 / 0.04), 0 1px 1px rgb(22 33 29 / 0.02);
+  --shadow-pop: 0 12px 32px -8px rgb(22 33 29 / 0.18), 0 2px 6px rgb(22 33 29 / 0.06);
+}
+
+@layer base {
+  html {
+    font-size: 16px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    @apply bg-paper font-sans text-ink antialiased;
+    font-feature-settings: "tnum" 1;
+  }
+  h1, h2, h3 {
+    @apply font-semibold tracking-tight text-ink;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea {
+    @apply min-h-11 w-full rounded-lg border border-line-strong bg-card px-3 py-2 text-base text-ink transition-colors placeholder:text-muted/70 hover:border-muted/60 focus:border-brand focus:ring-3 focus:ring-brand/15 focus:outline-none;
+  }
+  input:disabled, select:disabled, textarea:disabled {
+    @apply cursor-not-allowed border-line bg-paper text-muted hover:border-line;
+  }
+  select {
+    @apply cursor-pointer appearance-none bg-[length:1rem] bg-[right_0.75rem_center] bg-no-repeat pr-9;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236a7670' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  }
+  label {
+    @apply text-sm font-medium text-ink-soft;
+  }
+}
+
+/* Custom utilities (v4: @utility, so they compose with @apply). */
+@utility card {
+  @apply rounded-xl border border-line bg-card shadow-(--shadow-card);
+}
+@utility btn {
+  @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-4 py-2 text-[0.9375rem] font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+}
+@utility btn-primary {
+  @apply btn bg-brand text-white hover:bg-brand-hover;
+}
+@utility btn-secondary {
+  @apply btn border border-line-strong bg-card text-ink hover:bg-paper;
+}
+@utility btn-quiet {
+  @apply btn px-3 text-ink-soft hover:bg-sage-soft hover:text-ink;
+}
+@utility btn-danger {
+  @apply btn border border-missed/30 bg-card text-missed hover:bg-missed-soft;
+}
+@utility eyebrow {
+  @apply text-xs font-medium tracking-wide text-muted uppercase;
+}
+@utility chip {
+  @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-sm font-medium whitespace-nowrap;
+}
+
+/* Quiet page entrance. */
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+.stagger {
+  animation: fade-in 0.2s ease-out both;
+}
+@keyframes slide-in {
+  from { transform: translateX(-100%); }
+  to { transform: none; }
+}
+.drawer-panel {
+  animation: slide-in 0.2s ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .stagger, .drawer-panel { animation: none; }
+}

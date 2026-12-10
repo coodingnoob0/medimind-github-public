@@ -1,0 +1,77 @@
+# Production services on the single EC2 instance (technology plan §2, §4).
+# Node/Express runs on the host under PM2 (deploy/ecosystem.config.cjs);
+# these containers listen on 127.0.0.1 only. Nothing is reachable from the
+# internet except through cloudflared's outbound tunnel.
+#
+# Run through deploy/compose.sh, which passes deploy/secrets/compose.env.
+name: medimind
+
+services:
+  # Single-node replica set: transactions (caretaker caps) need a replica
+  # set, so this must never be a standalone mongod. SCRAM auth + TLS.
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    command:
+      - --replSet=rs0
+      - --bind_ip_all
+      - --port=${MONGO_PORT:-27017}
+      - --keyFile=/etc/mongo/keyfile
+      - --tlsMode=requireTLS
+      - --tlsCertificateKeyFile=/etc/mongo/tls/mongo.pem
+      - --tlsCAFile=/etc/mongo/tls/ca.pem
+      - --tlsAllowConnectionsWithoutCertificates
+      # t3.micro has 1 GiB of RAM shared with Node and Meilisearch.
+      - --wiredTigerCacheSizeGB=0.25
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?run deploy/make-secrets.sh}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?run deploy/make-secrets.sh}
+      MONGO_PORT: ${MONGO_PORT:-27017}
+    ports:
+      - "127.0.0.1:${MONGO_PORT:-27017}:${MONGO_PORT:-27017}"
+    volumes:
+      - mongo-data:/data/db
+      - ./mongo-init:/docker-entrypoint-initdb.d:ro
+      - ./secrets/mongo-keyfile:/etc/mongo/keyfile:ro
+      - ./secrets/tls:/etc/mongo/tls:ro
+    healthcheck:
+      # Initiates the replica set on first boot, then reports its status.
+      test:
+        - CMD-SHELL
+        - >-
+          mongosh --quiet --tls --tlsCAFile /etc/mongo/tls/ca.pem --host localhost --port $$MONGO_PORT
+          -u root -p "$$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin
+          --eval "try { rs.status().ok } catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'localhost:' + process.env.MONGO_PORT }] }).ok }"
+          | grep -q 1
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 20s
+
+  meilisearch:
+    image: getmeili/meilisearch:v1.15
+    restart: unless-stopped
+    environment:
+      MEILI_ENV: production
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:?run deploy/make-secrets.sh}
+      MEILI_NO_ANALYTICS: "true"
+      MEILI_MAX_INDEXING_MEMORY: 256 MiB
+    ports:
+      - "127.0.0.1:${MEILI_PORT:-7700}:7700"
+    volumes:
+      - meili-data:/meili_data
+
+  # Outbound-only tunnel to Cloudflare. The public hostname (medimind.medimap.online
+  # -> http://localhost:4000) is configured in the Cloudflare dashboard.
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    network_mode: host
+    command: tunnel --no-autoupdate --metrics 127.0.0.1:20241 run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?add the Cloudflare tunnel token to deploy/secrets/compose.env}
+
+volumes:
+  mongo-data:
+  meili-data:

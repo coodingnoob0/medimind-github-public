@@ -1,0 +1,89 @@
+# Local development stack. Production runs on separate EC2 instances in
+# one EC2 instance (app / db / search); this file only mirrors that for parity.
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    # Single-node replica set: needed for multi-document transactions
+    # (caretaker caps) and matches stage 2 of the scalability plan.
+    command: ["--replSet", "rs0", "--bind_ip_all"]
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      # Initiates the replica set on first boot, then just reports status.
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - "try { rs.status().ok } catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongo:27017' }] }).ok }"
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  meilisearch:
+    image: getmeili/meilisearch:v1.15
+    restart: unless-stopped
+    env_file: ./backend/.env
+    environment:
+      MEILI_ENV: development
+      MEILI_NO_ANALYTICS: "true"
+    ports:
+      - "127.0.0.1:7700:7700"
+    volumes:
+      - meili-data:/meili_data
+
+  backend:
+    build: ./backend
+    env_file: ./backend/.env
+    environment:
+      MONGO_URI: mongodb://mongo:27017/medimind?replicaSet=rs0
+    ports:
+      - "4000:4000"
+    volumes:
+      - ./backend:/app
+      - backend-node-modules:/app/node_modules
+    depends_on:
+      mongo:
+        condition: service_healthy
+      meilisearch:
+        condition: service_started
+
+  frontend:
+    build: ./frontend
+    environment:
+      VITE_API_PROXY_TARGET: http://backend:4000
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+      - frontend-node-modules:/app/node_modules
+    depends_on:
+      - backend
+
+  # End-to-end tests against the running stack. Opt-in:
+  #   docker compose --profile e2e run --rm e2e
+  e2e:
+    image: mcr.microsoft.com/playwright:v1.63.0-noble
+    # uid 1000, so reports/screenshots on the host are yours, not root's
+    user: "1000:1000"
+    profiles: ["e2e"]
+    working_dir: /e2e
+    ipc: host
+    environment:
+      HOME: /tmp
+      BASE_URL: http://frontend:5173
+    env_file: ./backend/.env
+    volumes:
+      - ./e2e:/e2e
+    command: sh -c "npm install --no-audit --no-fund && npx playwright test"
+    depends_on:
+      - frontend
+
+volumes:
+  mongo-data:
+  meili-data:
+  backend-node-modules:
+  frontend-node-modules:
