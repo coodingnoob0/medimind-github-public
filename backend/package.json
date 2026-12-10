@@ -14,7 +14,7 @@
     "lint": "eslint src tests"
   },
   "dependencies": {
-    "@agendajs/mongo-backend": "^4.0.3",
+    "@agendajs/mongo-backend": "^4.0.5",
     "@json2csv/plainjs": "^7.0.8",
     "agenda": "^6.2.6",
     "bcrypt": "^6.0.0",
@@ -27,12 +27,12 @@
     "joi": "^18.2.9",
     "jsonwebtoken": "^9.0.3",
     "luxon": "^3.7.2",
-    "meilisearch": "^0.62.0",
+    "meilisearch": "^0.63.0",
     "mongoose": "^9.13.3",
     "morgan": "^1.12.1",
     "multer": "^2.4.0",
-    "nodemailer": "^10.0.10",
-    "pdfkit": "^0.20.2",
+    "nodemailer": "^10.6.4",
+    "pdfkit": "^0.21.0",
     "qrcode": "^1.5.4",
     "twilio": "^6.4.0",
     "winston": "^3.19.0"
@@ -40,10 +40,10 @@
   "devDependencies": {
     "@eslint/js": "^10.0.0",
     "eslint": "^10.11.0",
-    "globals": "^17.12.0",
+    "globals": "^17.15.0",
     "jest": "^30.5.2",
     "mongodb-memory-server": "^11.3.0",
-    "supertest": "^7.3.0"
+    "supertest": "^7.3.2"
   },
   "jest": {
     "testEnvironment": "node",
